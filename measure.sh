@@ -48,6 +48,7 @@ echo "images: ${NAMES[*]} kinds: ${KINDS[*]}"
 
 echo "== generator"
 curl -sSfL -o $W/gen.zip https://www.joinbuilders.org/buildathon/tracks/shopping-sessions/files/generator.zip
+echo "78f973f75d14b48e792628284f19c75de71fa597d20952e16a9ced93c78bee4a  $W/gen.zip" | sha256sum -c --quiet || { echo "GENERATOR HASH MISMATCH"; sha256sum $W/gen.zip; exit 1; }
 sha256sum $W/gen.zip
 (cd $W && unzip -q -o gen.zip && cd generator && cargo build --release -q)
 G=$(find $W -path '*release/generate*' -type f -perm -u+x ! -name '*.d' | head -1); echo "generator binary: $G"
