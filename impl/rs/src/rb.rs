@@ -742,7 +742,7 @@ pub(super) fn run() -> bool {
     let ev_bytes: usize = ev_files.iter().map(|f| f.len()).sum();
     let ev_chunks = all_chunks(&ev_files, 2 * CHUNK);
     let ck_chunks = all_chunks(&csv_files_in(&data.join("clicks"), false), CHUNK);
-    let np1 = (ev_bytes / 64 / 16384).next_power_of_two().clamp(2, 1 << 14);
+    let np1 = (ev_bytes / 64 / 8192).next_power_of_two().clamp(2, 1 << 15);
     let sh1 = 64 - log2(np1);
     tick("setup");
 
@@ -787,7 +787,7 @@ pub(super) fn run() -> bool {
                         }
                         // dedup by event id, resolve persons
                         let total: usize = ev_total.load(Relaxed);
-                        let np2 = (total / 16384).next_power_of_two().clamp(2, 1 << 14);
+                        let np2 = (total / 8192).next_power_of_two().clamp(2, 1 << 15);
                         let sh2 = 64 - log2(np2);
                         let link = link.get().unwrap();
                         let per2 = total / nt / np2 + 16;
