@@ -1,6 +1,7 @@
 use ahash::{AHashMap, RandomState};
 #[cfg(all(target_os = "linux", target_env = "musl", target_arch = "x86_64", target_feature = "avx2"))]
 mod fastmem;
+mod rb;
 use memchr::memchr;
 use rayon::prelude::*;
 use std::fs::File;
@@ -6161,7 +6162,7 @@ enum Evs {
     W(Vec<EvChunk<EvW>>),
 }
 
-fn main() {
+fn main_old() {
     hpa::init();
     let ep = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let ep0 = ep();
@@ -8256,5 +8257,11 @@ mod idk_tests {
         let back = format!("{}{:016x}{:016x}", DECODE[(x.lp >> 26) as usize] as char, x.hi, x.lo);
         assert_eq!(back, h);
         assert_eq!(x.lp & DX_LOC, 5);
+    }
+}
+
+fn main() {
+    if !rb::run() {
+        main_old()
     }
 }
