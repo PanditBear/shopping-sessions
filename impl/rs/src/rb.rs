@@ -242,40 +242,10 @@ fn dedup_part(
     if n == 0 {
         return;
     }
-    let cap = (n * 2).next_power_of_two();
-    let mask = cap - 1;
-    tab.clear();
-    tab.resize(cap, Slot { key: 0, ing: 0, r: NONE });
-    for (src, v) in parts.iter().enumerate() {
-        for (i, r) in v.iter().enumerate() {
-            let k = r.eid;
-            let ing = r.ing;
-            let mut j = mix(k) as usize & mask;
-            loop {
-                let s = unsafe { tab.get_unchecked_mut(j) };
-                if s.r == NONE {
-                    *s = Slot { key: k, ing, r: ((src as u32) << 24) | i as u32 };
-                    break;
-                }
-                if s.key == k {
-                    if ing < s.ing {
-                        s.ing = ing;
-                        s.r = ((src as u32) << 24) | i as u32;
-                    }
-                    break;
-                }
-                j = (j + 1) & mask;
-            }
-        }
-    }
     win.clear();
-    for s in tab.iter() {
-        if s.r == NONE {
-            continue;
-        }
-        let r = unsafe { *parts.get_unchecked((s.r >> 24) as usize).get_unchecked((s.r & 0xFF_FFFF) as usize) };
+    let mut keep = |r: &ERec| {
         if r.ts == NONE {
-            continue;
+            return;
         }
         let u = r.user;
         if u & HBIT != 0 {
@@ -283,6 +253,56 @@ fn dedup_part(
             win.push((x.rs.hash_one(unpack(rf)) | HBIT, rf, r.ts, r.pc));
         } else {
             win.push((u, 0, r.ts, r.pc));
+        }
+    };
+    // r packs src (8 bits) and index (24 bits); parts that do not fit take the map path
+    let narrow = parts.len() < 255 && parts.iter().all(|v| v.len() < 1 << 24);
+    if narrow {
+        let cap = (n * 2).next_power_of_two();
+        let mask = cap - 1;
+        tab.clear();
+        tab.resize(cap, Slot { key: 0, ing: 0, r: NONE });
+        for (src, v) in parts.iter().enumerate() {
+            for (i, r) in v.iter().enumerate() {
+                let k = r.eid;
+                let ing = r.ing;
+                let mut j = mix(k) as usize & mask;
+                loop {
+                    let s = unsafe { tab.get_unchecked_mut(j) };
+                    if s.r == NONE {
+                        *s = Slot { key: k, ing, r: ((src as u32) << 24) | i as u32 };
+                        break;
+                    }
+                    if s.key == k {
+                        if ing < s.ing {
+                            s.ing = ing;
+                            s.r = ((src as u32) << 24) | i as u32;
+                        }
+                        break;
+                    }
+                    j = (j + 1) & mask;
+                }
+            }
+        }
+        for s in tab.iter() {
+            if s.r != NONE {
+                // src < 255 and i < 2^24 were checked above
+                let r = unsafe { parts.get_unchecked((s.r >> 24) as usize).get_unchecked((s.r & 0xFF_FFFF) as usize) };
+                keep(r);
+            }
+        }
+    } else {
+        let mut best: AHashMap<u64, (u32, usize, usize)> = AHashMap::with_capacity(n);
+        for (src, v) in parts.iter().enumerate() {
+            for (i, r) in v.iter().enumerate() {
+                let e = best.entry(r.eid).or_insert((r.ing, src, i));
+                if r.ing < e.0 {
+                    *e = (r.ing, src, i);
+                }
+            }
+        }
+        for &(_, src, i) in best.values() {
+            keep(&parts[src][i]);
         }
     }
     let m = win.len();
@@ -722,7 +742,7 @@ pub(super) fn run() -> bool {
     let ev_bytes: usize = ev_files.iter().map(|f| f.len()).sum();
     let ev_chunks = all_chunks(&ev_files, 2 * CHUNK);
     let ck_chunks = all_chunks(&csv_files_in(&data.join("clicks"), false), CHUNK);
-    let np1 = (ev_bytes / 64 / 16384).next_power_of_two().clamp(2, 1 << 14);
+    let np1 = (ev_bytes / 96 / 65536).next_power_of_two().clamp(2, 1024);
     let sh1 = 64 - log2(np1);
     tick("setup");
 
@@ -767,7 +787,7 @@ pub(super) fn run() -> bool {
                         }
                         // dedup by event id, resolve persons
                         let total: usize = ev_total.load(Relaxed);
-                        let np2 = (total / 16384).next_power_of_two().clamp(2, 1 << 14);
+                        let np2 = (total / 65536).next_power_of_two().clamp(2, 1024);
                         let sh2 = 64 - log2(np2);
                         let link = link.get().unwrap();
                         let per2 = total / nt / np2 + 16;
