@@ -210,8 +210,8 @@ fn parse_events(c: B, x: &Ctx, sh1: u32, tc: &mut TsCache, tc2: &mut TsCache, ou
                         let price = if code == 2 { parse_price(pr) } else { Some(0) };
                         if let Some(p) = price {
                             t = (tm - x.cb) as u32;
-                            let cat = x.prod.get(pid).unwrap_or(x.unknown);
-                            pcv = p | (cat << 24);
+                            // only a priced purchase ever reads its category
+                            pcv = if p > 0 { p | (x.prod.get(pid).unwrap_or(x.unknown) << 24) } else { 0 };
                             user = match pack6(uid) {
                                 Some(k) => k,
                                 None => pack(uid) | HBIT,
@@ -688,7 +688,7 @@ pub(super) fn run() -> bool {
     let t0 = std::time::Instant::now();
     let tick = |s: &str| {
         if timing {
-            eprintln!("[{:.2}s] {}", t0.elapsed().as_secs_f64(), s);
+            eprintln!("[{:.3}s] {}", t0.elapsed().as_secs_f64(), s);
         }
         hpa::diag(s);
     };
@@ -742,7 +742,7 @@ pub(super) fn run() -> bool {
     let ev_bytes: usize = ev_files.iter().map(|f| f.len()).sum();
     let ev_chunks = all_chunks(&ev_files, 2 * CHUNK);
     let ck_chunks = all_chunks(&csv_files_in(&data.join("clicks"), false), CHUNK);
-    let np1 = (ev_bytes / 96 / 65536).next_power_of_two().clamp(2, 1024);
+    let np1 = (ev_bytes / 64 / 16384).next_power_of_two().clamp(2, 1 << 14);
     let sh1 = 64 - log2(np1);
     tick("setup");
 
@@ -787,7 +787,7 @@ pub(super) fn run() -> bool {
                         }
                         // dedup by event id, resolve persons
                         let total: usize = ev_total.load(Relaxed);
-                        let np2 = (total / 65536).next_power_of_two().clamp(2, 1024);
+                        let np2 = (total / 16384).next_power_of_two().clamp(2, 1 << 14);
                         let sh2 = 64 - log2(np2);
                         let link = link.get().unwrap();
                         let per2 = total / nt / np2 + 16;
